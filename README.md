@@ -69,7 +69,9 @@ are the kind of thing that looks fine until it is not:
   still refer to it. Nothing compacts them. A document edited for a long time keeps every character it
   ever had, deleted or not.
 - **Memory is per character.** Yjs gets its speed from run-length encoding: a typed word is one item.
-  Here every character is an object with three fields and an id array. The demo is fine; a novel is not.
+  Here every character is an object with three fields and an id array. Measured on Node 22 with
+  `--expose-gc`: 22,500 characters took 6.4 MB, about 297 bytes per character. The demo is fine; a
+  novel is not.
 - **Marks are format state, not ranges.** Bold starts at an anchor character and continues until
   something turns it off. That is what makes it drift-free under concurrent edits, and it is also the
   limitation: there is no way to say "bold exactly these five words" other than turning bold off after
@@ -83,7 +85,8 @@ are the kind of thing that looks fine until it is not:
 - **No server-side persistence, auth or access control.** The relay is in memory. The demo has no
   server at all.
 - **Position lookup is linear.** Finding the block at a text index walks the array, so typing in a very
-  large document slows down; Yjs keeps a search marker for this.
+  large document slows down; Yjs keeps a search marker for this. Measured: 200 inserts in the middle of
+  a 22,500 character document took 429 ms, roughly 2 ms each.
 
 ## Licence
 
