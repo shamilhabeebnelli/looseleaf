@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>looseleaf: two replicas, one document</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <span class="mark">looseleaf</span>
+  <span class="sub">two replicas, one document</span>
+</header>
+<main>
+  <p class="note">Type in either pane. Take one offline, keep typing, then sync and watch what the merge
+  algorithm decides. Nothing here talks to a server: the two panes are two replicas of the same document,
+  each with its own operation log.</p>
+
+  <div class="panes">
+    <section class="pane" data-pane="a">
+      <header><h2>replica A</h2><button class="toggle" data-toggle="a">online</button></header>
+      <textarea spellcheck="false" aria-label="replica A text"></textarea>
+      <footer><span class="vector">vector A</span></footer>
+    </section>
+    <section class="pane" data-pane="b">
+      <header><h2>replica B</h2><button class="toggle" data-toggle="b">online</button></header>
+      <textarea spellcheck="false" aria-label="replica B text"></textarea>
+      <footer><span class="vector">vector B</span></footer>
+    </section>
+  </div>
+
+  <div class="controls">
+    <button id="sync" class="primary">sync both ways</button>
+    <button id="reset">reset</button>
+    <span id="status" class="status">in sync</span>
+  </div>
+
+  <h3 class="head">what happened</h3>
+  <ol id="log" class="log"></ol>
+</main>
+<footer class="foot">looseleaf, a collaborative editor with a YATA CRDT core. Free software under the GPL-3.0.</footer>
+<script type="module" src="demo.js"></script>
+</body>
+</html>
