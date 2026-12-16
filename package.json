@@ -1,0 +1,20 @@
+{
+  "name": "looseleaf",
+  "version": "0.1.0",
+  "description": "A collaborative text editor whose core is a YATA sequence CRDT",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "author": "Shamil Habeeb Nelli <shamilhabeeb5@gmail.com>",
+  "main": "src/document.js",
+  "exports": {
+    ".": "./src/document.js",
+    "./sync": "./src/sync.js"
+  },
+  "scripts": {
+    "test": "node --test test/",
+    "demo": "node scripts/serve-demo.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
