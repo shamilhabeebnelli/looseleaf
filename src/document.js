@@ -21,16 +21,22 @@ export class Document {
     this.log = [];
     this.pending = [];
     this.seen = new Map();
+    this.clocks = new Map();
+    this.deleted = new Set();
   }
 
   get length() {
-    return this.blocks.reduce((count, block) => count + (block.value === null ? 0 : 1), 0);
+    return this.blocks.reduce((count, block) => count + (this.isDeleted(block.id) ? 0 : 1), 0);
+  }
+
+  isDeleted(id) {
+    return this.deleted.has(key(id));
   }
 
   text() {
     let out = "";
     for (const block of this.blocks) {
-      if (block.value !== null) out += block.value;
+      if (!this.isDeleted(block.id)) out += block.value;
     }
     return out;
   }
@@ -47,7 +53,7 @@ export class Document {
     let seen = 0;
     for (let position = 0; position < this.blocks.length; position += 1) {
       const block = this.blocks[position];
-      if (block.value === null) continue;
+      if (this.isDeleted(block.id)) continue;
       if (seen === index) return position;
       seen += 1;
     }
@@ -79,6 +85,7 @@ export class Document {
       this.blocks.splice(position, 0, block);
       this.log.push(op);
       this.seen.set(key(block.id), op);
+      this.remember(block.id);
       ops.push(op);
       cursor += 1;
     }
@@ -93,7 +100,7 @@ export class Document {
       const position = this.blockAtTextIndex(cursor);
       if (position === null) break;
       const block = this.blocks[position];
-      block.value = null;
+      this.deleted.add(key(block.id));
       const op = { t: "d", id: block.id };
       this.log.push(op);
       ops.push(op);
@@ -147,6 +154,7 @@ export class Document {
       this.blocks.splice(position, 0, block);
       this.seen.set(key(op.id), op);
       this.log.push(op);
+      this.remember(op.id);
       if (op.id[0] === this.replica && op.id[1] > this.clock) this.clock = op.id[1];
       this.drain();
       return true;
@@ -157,9 +165,10 @@ export class Document {
         if (!this.pending.some((held) => sameId(held.id, op.id))) this.pending.push(op);
         return false;
       }
-      if (this.blocks[position].value === null) return true;
-      this.blocks[position].value = null;
+      if (this.isDeleted(op.id)) return true;
+      this.deleted.add(key(op.id));
       this.log.push(op);
+      this.drain();
       return true;
     }
     return false;
@@ -178,23 +187,40 @@ export class Document {
     }
   }
 
+  remember(id) {
+    const clocks = this.clocks.get(id[0]) || new Set();
+    clocks.add(id[1]);
+    this.clocks.set(id[0], clocks);
+  }
+
   stateVector() {
     const vector = {};
-    for (const op of this.log) {
-      const [replica, clock] = op.id;
-      vector[replica] = Math.max(vector[replica] || 0, clock);
+    for (const [replica, clocks] of this.clocks) {
+      let contiguous = 0;
+      while (clocks.has(contiguous + 1)) contiguous += 1;
+      vector[replica] = contiguous;
     }
     return vector;
   }
 
   opsSince(vector) {
-    return this.log.filter((op) => op.id[1] > (vector[op.id[0]] || 0));
+    return this.log.filter((op) => op.t === "i" && op.id[1] > (vector[op.id[0]] || 0));
+  }
+
+  deletions() {
+    return [...this.deleted];
+  }
+
+  applyDeletions(keys) {
+    for (const entry of keys) this.deleted.add(entry);
+    this.drain();
   }
 
   snapshot() {
     return {
       replica: this.replica,
       blocks: this.blocks.map((block) => ({ id: block.id, left: block.left, right: block.right, value: block.value })),
+      deleted: [...this.deleted],
       clock: this.clock,
     };
   }
@@ -204,6 +230,11 @@ export class Document {
     document.blocks = snapshot.blocks.map((block) => ({ ...block }));
     document.clock = snapshot.clock;
     document.log = [];
+    document.deleted = new Set(snapshot.deleted || []);
+    for (const block of document.blocks) {
+      document.seen.set(key(block.id), { t: "i", id: block.id, l: block.left, r: block.right, v: block.value });
+      document.remember(block.id);
+    }
     return document;
   }
 }

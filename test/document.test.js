@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Document } from "../src/document.js";
 
 const deliver = (from, to, vector = {}) => {
+  to.applyDeletions(from.deletions());
   for (const op of from.opsSince(vector)) to.apply(op);
 };
 
