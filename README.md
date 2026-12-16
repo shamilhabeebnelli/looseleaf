@@ -19,6 +19,11 @@ decided.
   origin, and break on the first item that cannot be displaced.
 - `src/sync.js` - state-vector diffs, a merge function, and an in-memory relay that forwards
   operations and catches newcomers up.
+- `src/marks.js` - not a separate file: marks live in `document.js`. A mark is an operation anchored to a
+  block, not a range: `{ kind, anchor, on }`. Rendering walks the blocks in order and keeps a per-kind
+  state, so a bold run starts where the anchor is and stops where someone turns it off. A deleted anchor
+  keeps its place as a tombstone, so deleting the first word of a bold sentence does not un-bold the
+  rest.
 - `src/undo.js` - per-replica undo and redo. Undoing an insert deletes those blocks; undoing a delete
   inserts the text again as new blocks, because resurrecting deleted ids is not a thing this CRDT does.
 - `demo/` - the two-replica page. No server, no build step, plain ES modules.
@@ -34,7 +39,7 @@ Then open `http://localhost:8000/demo/`.
 
 ## The tests are the deliverable
 
-`node --test test/*.test.js` runs 16 tests. The ones that matter:
+`node --test test/*.test.js` runs 25 tests. The ones that matter:
 
 - **Convergence.** Forty seeds, three replicas, fifty random edits each, delivery over a network that
   drops, delays, reorders and duplicates operations. Every replica must end byte-identical.
@@ -45,6 +50,10 @@ Then open `http://localhost:8000/demo/`.
 - **No interleaving.** Sixty seeds of the "hi mom! / hi dad!" case: two people insert runs at the same
   position, and the merged text must be `hi momdad!` or `hi dadmom!`, never `hi mdaomd!`.
 - **Deletes under concurrency.** Two replicas deleting overlapping ranges remove the same characters.
+- **Marks under concurrency.** Thirty seeds of random edits, deletes and bold/italic marks across three
+  replicas: the text and the formatting spans must match on every replica. Plus the targeted cases: a
+  deleted anchor keeps the formatting, concurrent marks on the same anchor settle identically, and a
+  mark that arrives before its anchor waits for it.
 
 A regression in any of them fails CI. Two bugs were found this way and are worth naming, because both
 are the kind of thing that looks fine until it is not:
@@ -61,10 +70,14 @@ are the kind of thing that looks fine until it is not:
   ever had, deleted or not.
 - **Memory is per character.** Yjs gets its speed from run-length encoding: a typed word is one item.
   Here every character is an object with three fields and an id array. The demo is fine; a novel is not.
-- **Rich-text marks are not implemented yet.** Marks need anchors that survive concurrent edits, and
-  the obvious version (mark from block A to block B) drifts: if someone deletes A while someone else
-  bolds the range, the two replicas can disagree about what is bold. Until that is built and tested,
-  the editor is plain text and does not pretend otherwise.
+- **Marks are format state, not ranges.** Bold starts at an anchor character and continues until
+  something turns it off. That is what makes it drift-free under concurrent edits, and it is also the
+  limitation: there is no way to say "bold exactly these five words" other than turning bold off after
+  them, and if someone inserts at that boundary the anchor rule decides, not the selection you had in
+  mind. Range anchors would need their own CRDT and are not built.
+- **Marks do not survive a delete of their own text as a range.** Deleting a bold word leaves its
+  anchor as a tombstone, so the formatting continues after it; that is intended, but it means deleting
+  the last word of a bold sentence does not end the bold.
 - **Sync sends the whole delete set every time.** It is idempotent and simple; it is not compact. Yjs
   compresses delete sets into ranges for exactly this reason.
 - **No server-side persistence, auth or access control.** The relay is in memory. The demo has no

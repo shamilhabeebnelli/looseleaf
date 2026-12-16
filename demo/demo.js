@@ -33,11 +33,26 @@ const changed = (before, after) => {
   return { start, removed: endBefore - start, inserted: after.slice(start, endAfter) };
 };
 
+const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const renderPreview = (name) => {
+  const preview = document.querySelector(`[data-preview="${name}"]`);
+  const html = panes[name].document.spans().map((span) => {
+    const body = escape(span.text);
+    if (span.marks.includes("bold") && span.marks.includes("italic")) return `<b><i>${body}</i></b>`;
+    if (span.marks.includes("bold")) return `<b>${body}</b>`;
+    if (span.marks.includes("italic")) return `<i>${body}</i>`;
+    return body;
+  }).join("");
+  preview.innerHTML = html || '<span class="muted">no text yet</span>';
+};
+
 const render = (name) => {
   const { document: doc, textarea, vector } = panes[name];
   const text = doc.text();
   if (textarea.value !== text) textarea.value = text;
   vector.textContent = vectorText(doc);
+  renderPreview(name);
 };
 
 const build = (name) => {
@@ -56,6 +71,24 @@ const build = (name) => {
     state.toggle.classList.toggle("off", !state.online);
     setStatus(`${name} is ${state.online ? "online" : "offline"}`);
   });
+  for (const button of pane.querySelectorAll("[data-mark]")) {
+    button.addEventListener("click", () => {
+      const state = panes[name];
+      const kind = button.dataset.mark.split(":")[1];
+      const on = button.dataset.on === "1";
+      const at = Math.min(state.textarea.selectionStart ?? 0, Math.max(0, state.document.text().length - 1));
+      const op = state.document.mark(at, kind, on);
+      if (!op) return;
+      render(name);
+      const other = name === "a" ? "b" : "a";
+      if (state.online && panes[other].online) {
+        merge(panes[other].document, { ops: [op], deleted: state.document.deletions() });
+        render(other);
+      }
+      say(`${name}: ${kind} ${on ? "on" : "off"} from character ${at}`);
+    });
+  }
+
   panes[name].textarea.addEventListener("input", () => {
     const state = panes[name];
     const before = state.document.text();

@@ -23,10 +23,66 @@ export class Document {
     this.seen = new Map();
     this.clocks = new Map();
     this.deleted = new Set();
+    this.marks = [];
   }
 
   get length() {
     return this.blocks.reduce((count, block) => count + (this.isDeleted(block.id) ? 0 : 1), 0);
+  }
+
+  blockAtIndex(index) {
+    const position = this.blockAtTextIndex(index);
+    return position === null ? null : this.blocks[position];
+  }
+
+  mark(index, kind, on) {
+    const block = this.blockAtIndex(index);
+    if (!block) return null;
+    this.clock += 1;
+    const op = { t: "m", id: [this.replica, this.clock], a: block.id, k: kind, on: on ? 1 : 0 };
+    this.remember(op.id);
+    this.log.push(op);
+    this.marks.push({ id: op.id, anchor: block.id, kind, on: Boolean(on) });
+    return op;
+  }
+
+  spans() {
+    const byAnchor = new Map();
+    for (const mark of this.marks) {
+      const anchorKey = key(mark.anchor);
+      const list = byAnchor.get(anchorKey) || [];
+      list.push(mark);
+      byAnchor.set(anchorKey, list);
+    }
+    const state = new Map();
+    const out = [];
+    let current = null;
+    for (const block of this.blocks) {
+      const here = byAnchor.get(key(block.id));
+      if (here) {
+        for (const mark of here.slice().sort((left, right) => compareIds(left.id, right.id))) {
+          state.set(mark.kind, mark.on);
+        }
+      }
+      if (this.isDeleted(block.id)) continue;
+      const active = [...state.entries()].filter(([, on]) => on).map(([kind]) => kind).sort().join(",");
+      if (current && current.marks === active) current.text += block.value;
+      else {
+        current = { text: block.value, marks: active };
+        out.push(current);
+      }
+    }
+    return out;
+  }
+
+  marksAt(index) {
+    const spans = this.spans();
+    let seen = 0;
+    for (const span of spans) {
+      if (index < seen + span.text.length) return span.marks ? span.marks.split(",") : [];
+      seen += span.text.length;
+    }
+    return [];
   }
 
   isDeleted(id) {
@@ -159,6 +215,20 @@ export class Document {
       this.drain();
       return true;
     }
+    if (op.t === "m") {
+      if (this.seen.has(key(op.id))) return true;
+      if (this.indexOfId(op.a) < 0) {
+        if (!this.pending.some((held) => sameId(held.id, op.id))) this.pending.push(op);
+        return false;
+      }
+      this.seen.set(key(op.id), op);
+      this.log.push(op);
+      this.remember(op.id);
+      if (op.id[0] === this.replica && op.id[1] > this.clock) this.clock = op.id[1];
+      this.marks.push({ id: op.id, anchor: op.a, kind: op.k, on: Boolean(op.on) });
+      this.drain();
+      return true;
+    }
     if (op.t === "d") {
       const position = this.indexOfId(op.id);
       if (position < 0) {
@@ -204,7 +274,11 @@ export class Document {
   }
 
   opsSince(vector) {
-    return this.log.filter((op) => op.t === "i" && op.id[1] > (vector[op.id[0]] || 0));
+    return this.log.filter((op) => op.t !== "d" && op.id[1] > (vector[op.id[0]] || 0));
+  }
+
+  markOps() {
+    return this.log.filter((op) => op.t === "m");
   }
 
   deletions() {
@@ -221,6 +295,7 @@ export class Document {
       replica: this.replica,
       blocks: this.blocks.map((block) => ({ id: block.id, left: block.left, right: block.right, value: block.value })),
       deleted: [...this.deleted],
+      marks: this.marks.map((mark) => ({ id: mark.id, anchor: mark.anchor, kind: mark.kind, on: mark.on })),
       clock: this.clock,
     };
   }
@@ -231,6 +306,7 @@ export class Document {
     document.clock = snapshot.clock;
     document.log = [];
     document.deleted = new Set(snapshot.deleted || []);
+    document.marks = (snapshot.marks || []).map((mark) => ({ ...mark }));
     for (const block of document.blocks) {
       document.seen.set(key(block.id), { t: "i", id: block.id, l: block.left, r: block.right, v: block.value });
       document.remember(block.id);
